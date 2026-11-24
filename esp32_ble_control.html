@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32-C3 BLE 컨트롤</title>
+<style>
+  :root {
+    --bg: #12151a;
+    --card: #1b2028;
+    --line: #2a313c;
+    --text: #e8ecf1;
+    --muted: #8b96a5;
+    --accent: #4da3ff;
+    --ok: #3ecf8e;
+    --warn: #ff7a59;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+    display: flex;
+    justify-content: center;
+    padding: 24px 16px;
+  }
+  main { width: 100%; max-width: 460px; }
+  h1 { font-size: 1.25rem; margin: 0 0 16px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 18px;
+    margin-bottom: 14px;
+  }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .label { color: var(--muted); font-size: 0.85rem; margin-bottom: 8px; }
+  button {
+    background: var(--accent);
+    color: #04121f;
+    border: 0;
+    border-radius: 10px;
+    padding: 10px 18px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button.off { background: var(--line); color: var(--text); }
+  #status { font-size: 0.9rem; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--warn); }
+  .dot.on { background: var(--ok); }
+
+  .encoder { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  #count { font-size: 3.2rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+  #dir {
+    display: inline-block;
+    margin-top: 10px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: var(--line);
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+  #dir.cw  { background: #1d3b2b; color: var(--ok); }
+  #dir.ccw { background: #3b2a1d; color: #ffb36b; }
+
+  .knob {
+    width: 84px; height: 84px; border-radius: 50%;
+    border: 3px solid var(--line);
+    position: relative;
+    flex: none;
+  }
+  .knob .tick {
+    position: absolute; left: 50%; top: 6px;
+    width: 4px; height: 22px; margin-left: -2px;
+    background: var(--accent); border-radius: 2px;
+  }
+  #knob { transition: transform 0.12s ease-out; }
+
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  #sliderValue { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  input[type=range]:disabled { opacity: 0.4; }
+  #msg { color: var(--warn); font-size: 0.85rem; min-height: 1.2em; margin-top: 6px; }
+  .hint { color: var(--muted); font-size: 0.8rem; line-height: 1.5; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ESP32-C3 BLE 컨트롤</h1>
+
+  <div class="card">
+    <div class="row">
+      <div id="status"><span class="dot" id="dot"></span><span id="statusText">연결 안 됨</span></div>
+      <button id="connectBtn">연결</button>
+    </div>
+    <div id="msg"></div>
+  </div>
+
+  <div class="card">
+    <div class="label">로터리 엔코더</div>
+    <div class="encoder">
+      <div>
+        <div id="count">0</div>
+        <span id="dir">-</span>
+      </div>
+      <div class="knob" id="knob"><div class="tick"></div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div class="label">OLED 슬라이드 바 (0~100)</div>
+      <div id="sliderValue">50</div>
+    </div>
+    <input type="range" id="slider" min="0" max="100" value="50" disabled>
+  </div>
+
+  <p class="hint">
+    Chrome/Edge(데스크톱, Android)에서 동작합니다. 연결 버튼을 누르고 목록에서
+    <b>ESP32C3-ENC</b>를 선택하세요. iOS Safari는 Web Bluetooth를 지원하지 않습니다.
+  </p>
+</main>
+
+<script>
+  // ESP32 스케치와 동일해야 하는 UUID
+  const SERVICE_UUID = '7a1c0001-5b8e-4c1a-9d3f-2e6b8a4f1c01';
+  const ENC_UUID     = '7a1c0002-5b8e-4c1a-9d3f-2e6b8a4f1c01';
+  const SLIDER_UUID  = '7a1c0003-5b8e-4c1a-9d3f-2e6b8a4f1c01';
+
+  const $ = (id) => document.getElementById(id);
+  const connectBtn = $('connectBtn');
+  const slider = $('slider');
+
+  let device = null;
+  let encChar = null;
+  let sliderChar = null;
+
+  function setStatus(text, connected) {
+    $('statusText').textContent = text;
+    $('dot').classList.toggle('on', !!connected);
+  }
+  function setMsg(text) { $('msg').textContent = text || ''; }
+
+  function setConnectedUI(connected) {
+    slider.disabled = !connected;
+    connectBtn.textContent = connected ? '연결 해제' : '연결';
+    connectBtn.classList.toggle('off', connected);
+    setStatus(connected ? `연결됨: ${device ? device.name : ''}` : '연결 안 됨', connected);
+  }
+
+  // ---- 노브 회전 ----
+  // 각도를 360으로 나눈 나머지로 만들면 345° → 0°처럼 12시 방향을 지날 때
+  // CSS transition이 반대 방향으로 한 바퀴를 도는 잔상이 생긴다.
+  // 그래서 누적 각도(count * 15)를 그대로 쓰고, 값이 크게 점프할 때
+  // (리셋, 최초 연결)만 transition을 잠시 끈다.
+  let lastKnobCount = null;
+  function setKnob(count) {
+    const knob = $('knob');
+    const jump = lastKnobCount === null || Math.abs(count - lastKnobCount) > 3;
+    if (jump) knob.style.transition = 'none';
+    knob.style.transform = `rotate(${count * 15}deg)`;
+    if (jump) {
+      void knob.offsetWidth;          // 강제 리플로우로 transition 없이 적용
+      knob.style.transition = '';
+    }
+    lastKnobCount = count;
+  }
+
+  // ---- 엔코더 수신 (int32 LE 카운트 + int8 방향) ----
+  function updateEncoder(view) {
+    if (view.byteLength < 5) return;
+    const count = view.getInt32(0, true);
+    const dir = view.getInt8(4);
+
+    $('count').textContent = count;
+    const d = $('dir');
+    d.className = '';
+    if (dir > 0)      { d.textContent = 'CW ↻';  d.classList.add('cw'); }
+    else if (dir < 0) { d.textContent = 'CCW ↺'; d.classList.add('ccw'); }
+    else              { d.textContent = '-'; }
+
+    setKnob(count);
+  }
+
+  function onEncoderChanged(event) {
+    updateEncoder(event.target.value);
+  }
+
+  // ---- 슬라이더 전송 (쓰기 중이면 최신 값만 유지) ----
+  let writing = false;
+  let pending = null;
+
+  async function sendSlider(value) {
+    pending = value;
+    if (writing || !sliderChar) return;
+    writing = true;
+    try {
+      while (pending !== null) {
+        const v = pending;
+        pending = null;
+        const data = new Uint8Array([v]);
+        if (sliderChar.writeValueWithoutResponse) {
+          await sliderChar.writeValueWithoutResponse(data);
+        } else {
+          await sliderChar.writeValue(data);
+        }
+      }
+    } catch (e) {
+      setMsg('슬라이더 전송 실패: ' + e.message);
+    } finally {
+      writing = false;
+    }
+  }
+
+  slider.addEventListener('input', () => {
+    const v = Number(slider.value);
+    $('sliderValue').textContent = v;
+    sendSlider(v);
+  });
+
+  // ---- 연결 / 해제 ----
+  function onDisconnected() {
+    encChar = null;
+    sliderChar = null;
+    pending = null;
+    lastKnobCount = null;
+    setConnectedUI(false);
+    setMsg('연결이 끊어졌습니다. 다시 연결하려면 연결 버튼을 누르세요.');
+  }
+
+  async function connect() {
+    setMsg('');
+    setStatus('기기 선택 중...', false);
+    try {
+      device = await navigator.bluetooth.requestDevice({
+        filters: [{ services: [SERVICE_UUID] }]
+      });
+      device.addEventListener('gattserverdisconnected', onDisconnected);
+
+      setStatus('연결 중...', false);
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(SERVICE_UUID);
+      encChar = await service.getCharacteristic(ENC_UUID);
+      sliderChar = await service.getCharacteristic(SLIDER_UUID);
+
+      // 현재 값 읽기
+      updateEncoder(await encChar.readValue());
+      const sv = (await sliderChar.readValue()).getUint8(0);
+      slider.value = sv;
+      $('sliderValue').textContent = sv;
+
+      // 엔코더 알림 구독
+      encChar.addEventListener('characteristicvaluechanged', onEncoderChanged);
+      await encChar.startNotifications();
+
+      setConnectedUI(true);
+    } catch (e) {
+      if (device && device.gatt.connected) device.gatt.disconnect();
+      setConnectedUI(false);
+      if (e.name !== 'NotFoundError') {   // 사용자가 선택 창을 닫은 경우는 메시지 생략
+        setMsg('연결 실패: ' + e.message);
+      }
+    }
+  }
+
+  connectBtn.addEventListener('click', () => {
+    if (device && device.gatt.connected) {
+      device.gatt.disconnect();
+    } else {
+      connect();
+    }
+  });
+
+  if (!navigator.bluetooth) {
+    connectBtn.disabled = true;
+    setMsg('이 브라우저는 Web Bluetooth를 지원하지 않습니다. Chrome 또는 Edge를 사용하세요.');
+  }
+</script>
+</body>
+</html>
