@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>ZOE 운행 기록</title>
+<style>
+  :root {
+    --bg: #f4f6f5; --card: #ffffff; --text: #17201d; --muted: #5c6b66; --line: #dbe3df;
+    --accent: #0f766e; --accent-text: #ffffff; --warn: #b45309; --bad: #b91c1c; --ok: #15803d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101513; --card: #19201d; --text: #e6efeb; --muted: #94a7a0; --line: #2b3732;
+      --accent: #2dd4bf; --accent-text: #06201c; --warn: #fbbf24; --bad: #f87171; --ok: #4ade80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Noto Sans KR", sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 14px 16px 40px; }
+  h1 { font-size: 18px; margin: 4px 0 10px; display: flex; align-items: center; gap: 10px; }
+  .chip { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+    background: var(--line); color: var(--muted); }
+  .chip.on { background: var(--accent); color: var(--accent-text); }
+  .chip.wait { background: var(--warn); color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  button { font: inherit; padding: 9px 13px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .card .k { font-size: 12px; color: var(--muted); }
+  .card .v { font-size: 18px; font-weight: 650; margin-top: 2px; word-break: keep-all; }
+  .card .t { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .stats { font-size: 13px; color: var(--muted); margin: 8px 0; }
+  .stats b { color: var(--text); }
+  h2 { font-size: 14px; margin: 18px 0 6px; color: var(--muted); font-weight: 600; }
+  ul#log { list-style: none; margin: 0; padding: 0; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  ul#log li { display: flex; gap: 10px; padding: 7px 12px; border-top: 1px solid var(--line); font-size: 13.5px; }
+  ul#log li:first-child { border-top: 0; }
+  ul#log time { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+  ul#log .tx { flex: 1; }
+  ul#log .ck { flex: none; color: var(--ok); width: 1em; }
+  ul#log li.init .tx { color: var(--muted); }
+  details { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; margin-top: 14px; }
+  summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+  label { display: block; margin: 10px 0 3px; font-size: 13px; color: var(--muted); }
+  label.inline { display: flex; align-items: center; gap: 8px; color: var(--text); }
+  input[type=text], input[type=password], input[type=url] { width: 100%; font: inherit; padding: 8px 10px;
+    border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  #msg { font-size: 13px; color: var(--muted); min-height: 1.4em; margin: 6px 0; }
+  #msg.err { color: var(--bad); }
+  #unsupported { display: none; background: var(--bad); color: #fff; padding: 10px 12px; border-radius: 10px; margin: 8px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ZOE 운행 기록 <span id="chip" class="chip">연결 안 됨</span></h1>
+  <div id="unsupported">이 브라우저는 Web Bluetooth를 지원하지 않습니다. 안드로이드 Chrome(또는 PC Chrome)에서 여세요.</div>
+
+  <div class="row">
+    <button id="btnConnect" class="primary">연결</button>
+    <button id="btnDisconnect" disabled>연결 끊기</button>
+    <button id="btnSnap" disabled>전체 값</button>
+    <button id="btnPoll" disabled>CAN 요청 멈춤</button>
+  </div>
+  <div id="msg"></div>
+
+  <div class="grid" id="grid"></div>
+  <div class="stats" id="stats"></div>
+
+  <div class="row">
+    <button id="btnUpload">지금 시트로 업로드</button>
+    <button id="btnCsv">CSV 내보내기</button>
+    <button id="btnPurge">전송된 기록 삭제</button>
+  </div>
+
+  <h2>최근 기록</h2>
+  <ul id="log"></ul>
+
+  <details id="settings">
+    <summary>설정</summary>
+    <label for="url">Apps Script 웹앱 URL</label>
+    <input id="url" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+    <label for="token">토큰 (Apps Script의 SECRET과 같은 값)</label>
+    <input id="token" type="password" autocomplete="off">
+    <label class="inline"><input id="auto" type="checkbox"> 기록이 생기면 자동으로 업로드</label>
+    <label class="inline"><input id="gps" type="checkbox"> 실시간 이벤트에 폰 위치 기록</label>
+    <label class="inline"><input id="wake" type="checkbox"> 연결 중 화면 켜 두기</label>
+    <div class="row"><button id="btnSave" class="primary">저장</button></div>
+  </details>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
