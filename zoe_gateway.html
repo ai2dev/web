@@ -290,7 +290,11 @@ const S = {
   reqState: null, wakeLock: null, lastRx: 0, total: 0, rxFrames: 0, txFrames: 0,
 };
 
-function setMsg(t, err) { const m = $('msg'); m.textContent = t || ''; m.className = err ? 'err' : ''; }
+function setMsg(t, err) {
+  const m = $('msg');
+  m.textContent = t ? `${t}  [${fmtTime(Date.now()).slice(6)}]` : '';      // 문장 뒤에 표시한 시각(시:분:초)
+  m.className = err ? 'err' : '';
+}
 function setChip() {
   const c = $('chip');
   if (S.conn) { c.textContent = '연결됨'; c.className = 'chip on'; }
