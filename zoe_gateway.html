@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f766e">
+<title>ZOE CAN 게이트웨이</title>
+<style>
+  :root {
+    --bg: #f4f6f5; --card: #ffffff; --text: #17201d; --muted: #5c6b66; --line: #dbe3df;
+    --accent: #0f766e; --accent-text: #ffffff; --warn: #b45309; --bad: #b91c1c; --ok: #15803d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101513; --card: #19201d; --text: #e6efeb; --muted: #94a7a0; --line: #2b3732;
+      --accent: #2dd4bf; --accent-text: #06201c; --warn: #fbbf24; --bad: #f87171; --ok: #4ade80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Noto Sans KR", sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 14px 16px 40px; }
+  h1 { font-size: 18px; margin: 4px 0 10px; display: flex; align-items: center; gap: 10px; }
+  .chip { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--line); color: var(--muted); }
+  .chip.on { background: var(--accent); color: var(--accent-text); }
+  .chip.wait { background: var(--warn); color: #fff; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; align-items: center; }
+  button { font: inherit; padding: 9px 13px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .card .k { font-size: 12px; color: var(--muted); }
+  .card .v { font-size: 18px; font-weight: 650; margin-top: 2px; word-break: keep-all; }
+  .card .t { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .stats { font-size: 13px; color: var(--muted); margin: 8px 0; }
+  .stats b { color: var(--text); }
+  h2 { font-size: 14px; margin: 18px 0 6px; color: var(--muted); font-weight: 600; }
+  ul#log { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  ul#log li { display: flex; gap: 10px; padding: 7px 12px; border-top: 1px solid var(--line); font-size: 13.5px; }
+  ul#log li:first-child { border-top: 0; }
+  ul#log time { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+  ul#log .tx { flex: 1; }
+  ul#log li.init .tx { color: var(--muted); }
+  details { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; margin-top: 14px; }
+  summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+  label { display: block; margin: 10px 0 3px; font-size: 13px; color: var(--muted); }
+  label.inline { display: flex; align-items: center; gap: 8px; color: var(--text); }
+  input[type=text] { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  textarea { width: 100%; font: 12.5px/1.4 ui-monospace, Menlo, Consolas, monospace; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text); min-height: 260px; white-space: pre; }
+  pre#mon { font: 12px/1.35 ui-monospace, Menlo, Consolas, monospace; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px; height: 260px; overflow: auto; margin: 8px 0 0; white-space: pre-wrap; word-break: break-all; }
+  #msg { font-size: 13px; color: var(--muted); min-height: 1.4em; margin: 6px 0; }
+  #msg.err { color: var(--bad); }
+  #esp { font-size: 12px; color: var(--muted); }
+  #unsupported { display: none; background: var(--bad); color: #fff; padding: 10px 12px; border-radius: 10px; margin: 8px 0; }
+  .hint { font-size: 12.5px; color: var(--muted); margin: 6px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ZOE CAN 게이트웨이 <span id="chip" class="chip">연결 안 됨</span></h1>
+  <div id="unsupported">이 브라우저는 Web Bluetooth를 지원하지 않습니다. 안드로이드 Chrome(또는 PC Chrome)에서 여세요.</div>
+
+  <div class="row">
+    <button id="btnConnect" class="primary">연결</button>
+    <button id="btnDisconnect" disabled>연결 끊기</button>
+    <button id="btnSnap" disabled>지금 한 번 읽기</button>
+    <button id="btnPoll" disabled>요청 멈춤</button>
+  </div>
+  <div id="msg"></div>
+  <div id="esp"></div>
+
+  <div class="grid" id="grid" style="margin-top:8px"></div>
+  <div class="stats" id="stats"></div>
+
+  <div class="row">
+    <button id="btnCsv">CSV 내보내기</button>
+    <button id="btnClear">기록 모두 삭제</button>
+  </div>
+
+  <h2>최근 기록 (이 폰에만 저장)</h2>
+  <ul id="log"></ul>
+
+  <details id="dMon">
+    <summary>CAN 모니터</summary>
+    <div class="row">
+      <button id="btnMonPause">일시정지</button>
+      <button id="btnMonClear">지우기</button>
+      <button id="btnMonCopy">복사</button>
+    </div>
+    <label class="inline"><input id="rxall" type="checkbox"> 모든 수신 프레임 보기 (필터 해제, 버스가 바쁘면 일부 누락)</label>
+    <pre id="mon"></pre>
+    <label for="sId">프레임 직접 보내기 (ID와 데이터는 16진수)</label>
+    <div class="row">
+      <input id="sId" type="text" size="9" placeholder="745" autocomplete="off" autocapitalize="characters">
+      <input id="sData" type="text" size="20" placeholder="0322800300000000" autocomplete="off" autocapitalize="characters">
+      <button id="btnSend" disabled>보내기</button>
+    </div>
+    <div class="hint">ID 3자리 이하 = 11비트, 8자리 = 29비트(예: 18DADAF1). 데이터는 짝수 자리, 최대 8바이트.</div>
+  </details>
+
+  <details id="dDefs">
+    <summary>요청 정의 (JSON)</summary>
+    <div class="hint">여기서 정의한 대로 웹앱이 CAN 요청을 만들어 보내고 응답을 해석합니다. 저장하면 다음 주기부터 적용됩니다.</div>
+    <textarea id="defs" spellcheck="false" autocomplete="off"></textarea>
+    <div class="row">
+      <button id="btnDefsSave" class="primary">저장</button>
+      <button id="btnDefsReset">기본값으로</button>
+    </div>
+    <div class="hint">
+      key 고유 이름 · label 표시 이름 · tx 요청 CAN ID · rx 응답 CAN ID · req 서비스+DID(예 "22 8003", 16진수)<br>
+      값 해석: start 응답 데이터(DID 뒤)에서 시작 바이트(기본 0) · len 바이트 수 · signed · mask(16진수 문자열, 선택) · shift · scale · offset<br>
+      표시: unit · dec(소수 자릿수) · map(값→이름) · events(값→이벤트 문장) · minDelta(이만큼 변해야 기록, 맵 항목은 항상) · every(N주기마다 요청, 기본 1)
+    </div>
+  </details>
+
+  <details id="settings">
+    <summary>설정</summary>
+    <label class="inline"><input id="gps" type="checkbox"> 기록할 때 폰 위치도 저장</label>
+    <label class="inline"><input id="wake" type="checkbox"> 연결 중 화면 켜 두기</label>
+    <label for="period">요청 주기 (초)</label>
+    <input id="period" type="text" size="4" inputmode="decimal" autocomplete="off">
+    <div class="row"><button id="btnSave" class="primary">저장</button></div>
+  </details>
+</main>
+<script>
+'use strict';
+/*
+ * ZOE CAN 게이트웨이 웹앱
+ * ESP32(zoe_gateway.ino)는 CAN <-> BLE를 그대로 중계만 한다.
+ * 어떤 값을 요청할지(요청 정의), UDS 요청/응답 매칭, ISO-TP 조립, 값 해석, 변화 감지, 기록은 모두 이 앱이 한다.
+ * 기록은 이 폰의 IndexedDB에만 저장한다 (구글 시트 전송 없음).
+ */
+
+const SVC = '7a0e0001-5f0b-4c8e-9a1d-20e5d0e0a001';
+const EVT_UUID = '7a0e0002-5f0b-4c8e-9a1d-20e5d0e0a001';
+const CMD_UUID = '7a0e0003-5f0b-4c8e-9a1d-20e5d0e0a001';
+const FW_VER = 'gw1';
+
+// ------------------------------------------------------------------ 기본 요청 정의
+const DEFAULT_DEFS = [
+  { key: 'vs', label: '차량 상태', tx: '745', rx: '765', req: '22 8003', len: 1,
+    map: { 0: 'sleep', 1: 'wake-up', 2: 'cut-off 대기', 3: 'ACC', 5: 'IGN', 6: '시동 중', 7: '주행 가능', 9: '시스템 정지' } },
+  { key: 'lk', label: '잠금', tx: '745', rx: '765', req: '22 8004', len: 1, mask: '80', shift: 7,
+    map: { 0: '풀림', 1: '잠김' }, events: { 1: '잠금 (lock)', 0: '잠금 해제 (unlock)' } },
+  { key: 'pg', label: '플러그', tx: '18DADAF1', rx: '18DAF1DA', req: '22 2B85', len: 2, mask: '1',
+    map: { 0: '분리', 1: '연결' }, events: { 1: '플러그 연결', 0: '플러그 분리' } },
+  { key: 'ch', label: '충전', tx: '18DADAF1', rx: '18DAF1DA', req: '22 2B6D', len: 1, mask: 'F',
+    map: { 0: '없음', 1: '예약 대기', 2: '종료', 3: '충전 중', 4: '실패', 5: '전류 대기', 6: '충전구 열림' },
+    events: { 3: '충전 시작', 2: '충전 종료' } },
+  { key: 'odo', label: 'ODO', tx: '18DADAF1', rx: '18DAF1DA', req: '22 2006', len: 3, unit: 'km', dec: 0, minDelta: 1 },
+  { key: 'rng', label: '주행가능거리', tx: '18DADAF1', rx: '18DAF1DA', req: '22 3451', len: 2, unit: 'km', dec: 0, minDelta: 1 },
+  { key: 'v12', label: '12V', tx: '18DADAF1', rx: '18DAF1DA', req: '22 2005', len: 2, scale: 0.01, unit: 'V', dec: 2, minDelta: 0.2 },
+  { key: 'soc', label: 'SoC', tx: '18DADBF1', rx: '18DAF1DB', req: '22 9002', len: 2, scale: 0.01, unit: '%', dec: 2, minDelta: 0.1 },
+  { key: 'soh', label: 'SOH', tx: '18DADBF1', rx: '18DAF1DB', req: '22 9003', len: 2, scale: 0.01, unit: '%', dec: 2, minDelta: 0.1 },
+];
+
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function safeJson(s) { try { return JSON.parse(s); } catch { return null; } }
+const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+
+// ------------------------------------------------------------------ 설정, 요청 정의
+const cfg = Object.assign({ gps: false, wake: false, period: 2, rxall: false }, safeJson(lsGet('zoe2.cfg')) || {});
+const saveCfg = () => lsSet('zoe2.cfg', JSON.stringify(cfg));
+
+// 정의 검사. 문제가 있으면 한국어 문장으로 던짐
+const isHex = (s, min, max) => typeof s === 'string' && new RegExp(`^[0-9A-Fa-f]{${min},${max}}$`).test(s);
+function normId(s) {
+  s = String(s).trim().toUpperCase();
+  if (!(isHex(s, 1, 3) || isHex(s, 8, 8))) throw new Error(`CAN ID "${s}"는 3자리 이하(11비트) 또는 8자리(29비트) 16진수여야 합니다.`);
+  return s;
+}
+function parseReq(s) {
+  const h = String(s).replace(/[\s,]/g, '');
+  if (!isHex(h, 4, 12) || h.length % 2) throw new Error(`req "${s}"는 서비스+DID 16진수여야 합니다. 예: "22 8003"`);
+  return h.match(/../g).map((x) => parseInt(x, 16));
+}
+function validateDefs(arr) {
+  if (!Array.isArray(arr) || !arr.length) throw new Error('요청 정의는 비어 있지 않은 배열이어야 합니다.');
+  const seen = new Set();
+  return arr.map((d, i) => {
+    if (!d || typeof d !== 'object') throw new Error(`${i + 1}번째 항목이 객체가 아닙니다.`);
+    if (!d.key || !/^[A-Za-z0-9_]+$/.test(d.key)) throw new Error(`${i + 1}번째 항목의 key가 없거나 형식이 잘못됐습니다.`);
+    if (seen.has(d.key)) throw new Error(`key "${d.key}"가 중복됩니다.`);
+    seen.add(d.key);
+    const o = Object.assign({}, d);
+    try {
+      o._tx = normId(d.tx); o._rx = normId(d.rx); o._req = parseReq(d.req);
+    } catch (e) { throw new Error(`[${d.key}] ${e.message}`); }
+    o.len = Number.isInteger(d.len) && d.len >= 1 && d.len <= 4 ? d.len : 1;
+    o.start = Number.isInteger(d.start) && d.start >= 0 ? d.start : 0;
+    o._mask = d.mask != null ? parseInt(String(d.mask), 16) : null;
+    if (o._mask != null && !Number.isFinite(o._mask)) throw new Error(`[${d.key}] mask가 16진수가 아닙니다.`);
+    o.shift = Number.isInteger(d.shift) ? d.shift : 0;
+    o.scale = typeof d.scale === 'number' ? d.scale : 1;
+    o.offset = typeof d.offset === 'number' ? d.offset : 0;
+    o.dec = Number.isInteger(d.dec) ? d.dec : 0;
+    o.every = Number.isInteger(d.every) && d.every > 1 ? d.every : 1;
+    o.label = d.label || d.key;
+    o.unit = d.unit || '';
+    return o;
+  });
+}
+let DEFS;
+function loadDefs() {
+  const saved = safeJson(lsGet('zoe2.defs'));
+  try { DEFS = validateDefs(saved || DEFAULT_DEFS); S_defsSrc = saved || DEFAULT_DEFS; }
+  catch { DEFS = validateDefs(DEFAULT_DEFS); S_defsSrc = DEFAULT_DEFS; }
+}
+let S_defsSrc;
+
+// ------------------------------------------------------------------ 값 해석과 표시
+function decode(d, data) {      // data: DID 뒤의 바이트 배열
+  if (data.length < d.start + d.len) return null;
+  let raw = 0;
+  for (let i = 0; i < d.len; i++) raw = raw * 256 + data[d.start + i];
+  if (d.signed) { const lim = 2 ** (8 * d.len - 1); if (raw >= lim) raw -= 2 * lim; }
+  if (d._mask != null) raw = (raw & d._mask) >>> d.shift;
+  else if (d.shift) raw = Math.floor(raw / 2 ** d.shift);
+  return Math.round((raw * d.scale + d.offset) * 1e6) / 1e6;
+}
+function valueText(d, v) {
+  if (v === null || v === undefined) return '—';
+  if (d.map) return `${v} ${d.map[v] ?? '기타'}`;
+  return `${v.toFixed(d.dec)}${d.unit ? ' ' + d.unit : ''}`;
+}
+function eventText(d, v, init) {
+  if (v === null) return `${d.label} 응답 없음`;
+  if (init) return `${d.label}: ${valueText(d, v)}`;
+  if (d.events && d.events[v] !== undefined) return d.events[v];
+  return d.map ? `${d.label} → ${valueText(d, v)}` : `${d.label} ${valueText(d, v)}`;
+}
+const fmtTime = (ts) => {
+  const x = new Date(ts), p = (n) => String(n).padStart(2, '0');
+  return `${p(x.getMonth() + 1)}-${p(x.getDate())} ${p(x.getHours())}:${p(x.getMinutes())}:${p(x.getSeconds())}`;
+};
+const hx = (n, w) => n.toString(16).toUpperCase().padStart(w, '0');
+
+// ------------------------------------------------------------------ IndexedDB (zoelog2)
+const idb = (() => {
+  let dbp;
+  const open = () => (dbp ??= new Promise((res, rej) => {
+    const r = indexedDB.open('zoelog2', 1);
+    r.onupgradeneeded = () => {
+      const s = r.result.createObjectStore('events', { keyPath: 'id', autoIncrement: true });
+      s.createIndex('ts', 'ts');
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  async function tx(mode, fn) {
+    const d = await open();
+    const t = d.transaction('events', mode);
+    const out = await fn(t.objectStore('events'));
+    await new Promise((res, rej) => { t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
+    return out;
+  }
+  return { tx, req };
+})();
+const db = {
+  add: (rec) => idb.tx('readwrite', (s) => idb.req(s.add(rec))),
+  async patch(id, p) {
+    await idb.tx('readwrite', async (s) => { const r = await idb.req(s.get(id)); if (r) await idb.req(s.put(Object.assign(r, p))); });
+  },
+  all: () => idb.tx('readonly', (s) => idb.req(s.getAll())),
+  count: () => idb.tx('readonly', (s) => idb.req(s.count())),
+  clear: () => idb.tx('readwrite', (s) => idb.req(s.clear())),
+  recent: (n) => idb.tx('readonly', (s) => new Promise((res, rej) => {
+    const out = [];
+    const c = s.index('ts').openCursor(null, 'prev');
+    c.onsuccess = () => { const cur = c.result; if (cur && out.length < n) { out.push(cur.value); cur.continue(); } else res(out); };
+    c.onerror = () => rej(c.error);
+  })),
+};
+
+// ------------------------------------------------------------------ 상태
+const S = {
+  dev: null, evtC: null, cmdC: null,
+  conn: false, want: false, retrying: false, gen: 0,
+  buf: '', dec: new TextDecoder(), chain: Promise.resolve(), waiters: [], sendQ: Promise.resolve(),
+  offset: null, polling: true, kick: false,
+  last: {}, miss: {}, values: {}, esp: null,
+  reqState: null, wakeLock: null, lastRx: 0, total: 0, rxFrames: 0, txFrames: 0,
+};
+
+function setMsg(t, err) { const m = $('msg'); m.textContent = t || ''; m.className = err ? 'err' : ''; }
+function setChip() {
+  const c = $('chip');
+  if (S.conn) { c.textContent = '연결됨'; c.className = 'chip on'; }
+  else if (S.want) { c.textContent = S.retrying ? '재연결 중…' : '연결 대기'; c.className = 'chip wait'; }
+  else { c.textContent = '연결 안 됨'; c.className = 'chip'; }
+  $('btnConnect').disabled = S.conn || S.retrying;
+  $('btnDisconnect').disabled = !S.want && !S.conn;
+  $('btnSnap').disabled = !S.conn;
+  $('btnPoll').disabled = !S.conn;
+  $('btnSend').disabled = !S.conn;
+  $('btnPoll').textContent = S.polling ? '요청 멈춤' : '요청 재개';
+}
+
+// ------------------------------------------------------------------ 화면
+function buildGrid() {
+  $('grid').innerHTML = DEFS.map((d) =>
+    `<div class="card"><div class="k">${esc(d.label)}</div><div class="v" id="v-${d.key}">—</div><div class="t" id="t-${d.key}"></div></div>`).join('');
+  for (const d of DEFS) { const c = S.values[d.key]; if (c) showValue(d, c.v, c.ts); }
+}
+function showValue(d, v, ts) {
+  S.values[d.key] = { v, ts };
+  const a = $('v-' + d.key); if (!a) return;
+  a.textContent = valueText(d, v);
+  $('t-' + d.key).textContent = ts ? fmtTime(ts).slice(6) : '';
+}
+async function refreshStats() {
+  const n = await db.count();
+  const last = S.lastRx ? fmtTime(S.lastRx).slice(6) : '—';
+  $('stats').innerHTML = `보관 <b>${n}</b>건 · 마지막 수신 <b>${last}</b> · 위치 ${cfg.gps ? '기록' : '끔'}`;
+}
+async function renderLog() {
+  const rows = await db.recent(60);
+  $('log').innerHTML = rows.length ? rows.map((r) =>
+    `<li class="${r.init ? 'init' : ''}"><time>${fmtTime(r.ts)}</time><span class="tx">${esc(r.text)}</span></li>`).join('')
+    : '<li><span class="tx" style="color:var(--muted)">아직 기록이 없습니다</span></li>';
+  refreshStats();
+}
+let renderTimer;
+const renderSoon = () => { clearTimeout(renderTimer); renderTimer = setTimeout(renderLog, 250); };
+
+function showEsp() {
+  const e = S.esp;
+  $('esp').textContent = e
+    ? `ESP32: 송신요청 ${e.tx} · 송신취소(ACK 없음) ${e.abort} · 송신실패 ${e.fail} · 수신전달 ${e.rx} · 버림 ${e.drop} · 오류카운터 ${e.tec}/${e.rec} · bus-off ${e.bo}`
+    : '';
+}
+
+// ------------------------------------------------------------------ CAN 모니터
+const mon = { lines: [], paused: false, timer: null };
+function monAdd(dir, ts, text) {
+  if (mon.paused) return;
+  mon.lines.push(`${fmtTime(ts).slice(6)}.${String(ts % 1000).padStart(3, '0')} ${dir} ${text}`);
+  if (mon.lines.length > 300) mon.lines.splice(0, mon.lines.length - 300);
+  if (!mon.timer) mon.timer = setTimeout(() => {
+    mon.timer = null;
+    if (!$('dMon').open) return;
+    const el = $('mon');
+    const stick = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
+    el.textContent = mon.lines.join('\n');
+    if (stick) el.scrollTop = el.scrollHeight;
+  }, 300);
+}
+const spaced = (h) => h.replace(/(..)(?=.)/g, '$1 ');
+
+// ------------------------------------------------------------------ BLE 송수신
+function send(s) {
+  // 쓰기를 한 줄씩 차례로 (GATT는 동시 쓰기를 허용하지 않음)
+  S.sendQ = S.sendQ.catch(() => {}).then(async () => {
+    if (!S.cmdC) throw new Error('연결되지 않음');
+    const b = new TextEncoder().encode(s + '\n');
+    if (S.cmdC.writeValueWithResponse) await S.cmdC.writeValueWithResponse(b);
+    else await S.cmdC.writeValue(b);
+  });
+  return S.sendQ;
+}
+function waitLine(prefix, ms) {
+  return new Promise((res, rej) => {
+    const w = { prefix, res };
+    S.waiters.push(w);
+    setTimeout(() => { const i = S.waiters.indexOf(w); if (i >= 0) { S.waiters.splice(i, 1); rej(new Error('timeout ' + prefix)); } }, ms);
+  });
+}
+function onNotify(e) {
+  S.buf += S.dec.decode(e.target.value, { stream: true });
+  let i;
+  while ((i = S.buf.indexOf('\n')) >= 0) {
+    const l = S.buf.slice(0, i).trim();
+    S.buf = S.buf.slice(i + 1);
+    if (l) handleLine(l);
+  }
+}
+function handleLine(line) {
+  S.lastRx = Date.now();
+  const p = line.split(',');
+  const wi = S.waiters.findIndex((w) => w.prefix === p[0]);
+  if (wi >= 0) S.waiters.splice(wi, 1)[0].res(p);
+  switch (p[0]) {
+    case 'R': onFrame(Number(p[1]), p[2], p[3] || ''); break;
+    case 'ST': {
+      const n = p.slice(4).map(Number);
+      S.esp = { tx: n[0], abort: n[1], fail: n[2], rx: n[3], drop: n[4], tec: n[5], rec: n[6], bo: n[7] };
+      showEsp(); break;
+    }
+    case 'ER': {
+      monAdd('!', Date.now(), `ESP ${p[2]} ${p.slice(3).join(',')}`);
+      if (p[2] === 'qfull' || p[2] === 'busoff') setMsg(`ESP32 경고: ${p[2]}`, true);
+      break;
+    }
+  }
+}
+
+// ------------------------------------------------------------------ 프레임 송신과 UDS/ISO-TP 요청
+async function txFrame(id, bytes) {
+  const h = bytes.map((b) => hx(b, 2)).join('');
+  S.txFrames++;
+  monAdd('TX', Date.now(), `${id.padStart(id.length > 3 ? 8 : 3, '0')}  ${spaced(h)}`);
+  await send(`tx,${id},${h}`);
+}
+
+// 요청 1건. 성공하면 DID 뒤의 데이터 바이트 배열, 실패하면 {error}를 반환
+async function udsRequest(d, timeoutMs = 400) {
+  const gen = S.gen;
+  const req = d._req;
+  const st = { d, buf: [], total: 0, next: 1, done: null, state: 'wait', deadline: 0 };
+  const result = new Promise((res) => { st.done = res; });
+  st.timer = null;
+  const arm = (ms) => {
+    clearTimeout(st.timer);
+    st.timer = setTimeout(() => st.done({ error: 'timeout' }), ms);
+  };
+  st.arm = arm;
+  S.reqState = st;
+  arm(timeoutMs + 300);                       // 쓰기 지연 몫을 더함
+  try { await txFrame(d._tx, [req.length, ...req, ...Array(Math.max(0, 7 - req.length)).fill(0)]); }
+  catch (e) { clearTimeout(st.timer); S.reqState = null; return { error: 'send' }; }
+  arm(timeoutMs);
+  const r = await result;
+  clearTimeout(st.timer);
+  if (S.reqState === st) S.reqState = null;
+  if (gen !== S.gen) return { error: 'disconnected' };
+  return r;
+}
+
+// 요청 중인 항목의 응답 ID와 같은 프레임이 오면 호출
+function feedResponse(st, bytes) {
+  const d = st.d, req = d._req;
+  const b0 = bytes[0];
+  let payload = null;
+  const type = b0 >> 4;
+  if (type === 0) {                                       // Single Frame
+    const n = b0 & 15;
+    if (n < 1 || n > 7 || bytes.length < n + 1) return;
+    payload = bytes.slice(1, 1 + n);
+  } else if (type === 1) {                                // First Frame
+    st.total = ((b0 & 15) << 8) | bytes[1];
+    st.buf = bytes.slice(2);
+    st.next = 1;
+    txFrame(d._tx, [0x30, 0, 0, 0, 0, 0, 0, 0]).catch(() => {});   // Flow Control: 계속, 블록 제한 없음, 간격 0
+    st.arm(500);
+    return;
+  } else if (type === 2) {                                // Consecutive Frame
+    if (!st.total) return;
+    if ((b0 & 15) !== (st.next & 15)) { st.done({ error: 'sn' }); return; }
+    st.next++;
+    st.buf = st.buf.concat(bytes.slice(1));
+    if (st.buf.length < st.total) { st.arm(500); return; }
+    payload = st.buf.slice(0, st.total);
+  } else return;
+
+  if (payload[0] === 0x7f && payload[1] === req[0]) {
+    if (payload[2] === 0x78) { st.total = 0; st.buf = []; st.arm(2000); return; }   // response pending
+    st.done({ error: 'nrc', nrc: payload[2] }); return;
+  }
+  if (payload[0] === req[0] + 0x40 && req.slice(1).every((v, i) => payload[1 + i] === v)) {
+    st.done({ data: payload.slice(req.length), ts: st.ts });
+  }
+}
+
+function onFrame(ms, id, hex) {
+  const bytes = hex.match(/../g)?.map((x) => parseInt(x, 16)) || [];
+  const ts = S.offset != null ? Math.round(S.offset + ms) : Date.now();
+  S.rxFrames++;
+  monAdd('RX', ts, `${id}  ${spaced(hex)}`);
+  const st = S.reqState;
+  if (st && id === st.d._rx) { st.ts = ts; feedResponse(st, bytes); }
+}
+
+// ------------------------------------------------------------------ 값 갱신과 기록
+async function record(d, v, ts) {
+  const had = S.last[d.key];
+  const init = v !== null && (had === undefined || had === null);
+  if (v === null) { if (had === null || had === undefined) return; }       // 응답 없음은 한 번만
+  else if (!init) {
+    if (v === had) return;
+    if (!d.map && Math.abs(v - had) < (d.minDelta ?? 0)) return;
+  }
+  S.last[d.key] = v;
+  const rec = { ts, key: d.key, val: v, init, text: eventText(d, v, init), lat: null, lon: null, acc: null };
+  const id = await db.add(rec);
+  if (cfg.gps && Math.abs(Date.now() - ts) < 15000) getPos().then((pos) => pos && db.patch(id, pos).then(renderSoon)).catch(() => {});
+  renderSoon();
+}
+
+async function pollOnce(cycle) {
+  for (const d of DEFS) {
+    if (!S.conn) return;
+    if (cycle % d.every) continue;
+    const gen = S.gen;
+    const r = await udsRequest(d);
+    if (gen !== S.gen) return;
+    if (r.data) {
+      const v = decode(d, r.data);
+      if (v === null) { S.miss[d.key] = (S.miss[d.key] || 0) + 1; }
+      else { S.miss[d.key] = 0; const ts = r.ts || Date.now(); showValue(d, v, ts); await record(d, v, ts); }
+    } else {
+      S.miss[d.key] = (S.miss[d.key] || 0) + 1;
+      if (S.miss[d.key] === 3) { showValue(d, null, Date.now()); await record(d, null, Date.now()); }
+    }
+    await sleep(25);
+  }
+}
+
+async function pollLoop(gen) {
+  let cycle = 0;
+  while (S.conn && S.gen === gen) {
+    if (!S.polling) { await sleep(200); continue; }
+    const t0 = Date.now();
+    S.kick = false;
+    try { await pollOnce(cycle++); } catch (e) { console.error(e); }
+    const period = Math.max(0.5, Number(cfg.period) || 2) * 1000;
+    while (S.conn && S.gen === gen && !S.kick && S.polling && Date.now() - t0 < period) await sleep(100);
+  }
+}
+
+// ------------------------------------------------------------------ 연결
+async function applyFilters() {
+  await send('flt,clear');
+  if (cfg.rxall) { await send('flt,all'); return; }
+  const ids = [...new Set(DEFS.map((d) => d._rx))];
+  for (const id of ids) await send('flt,add,' + id);
+}
+
+async function handshake() {
+  S.offset = null; S.buf = ''; S.last = {}; S.miss = {}; S.esp = null; showEsp();
+  const h = waitLine('H', 3000);
+  await send('hello');
+  let p;
+  try { p = await h; } catch { throw new Error('게이트웨이 응답이 없습니다. 보드에 zoe_gateway 펌웨어가 올라가 있는지 확인하세요.'); }
+  if (p[1] !== FW_VER) throw new Error(`펌웨어 버전이 다릅니다 (${p[1]}). 이 웹앱은 ${FW_VER}용입니다.`);
+  const t0 = Date.now();
+  const tw = waitLine('T', 2000);
+  await send('time');
+  const tp = await tw;
+  S.offset = (t0 + Date.now()) / 2 - Number(tp[1]);
+  await applyFilters();
+  await send('info');
+  setMsg(`게이트웨이 연결됨 (CAN ${Number(p[3]) / 1000} kbit/s${p[4] === 'l' ? ', 수신 전용' : ''})`);
+  pollLoop(S.gen);
+}
+
+async function connect() {
+  setMsg('연결 중…');
+  S.retrying = true; setChip();
+  const gen = ++S.gen;
+  try {
+    const srv = await S.dev.gatt.connect();
+    const svc = await srv.getPrimaryService(SVC);
+    S.evtC = await svc.getCharacteristic(EVT_UUID);
+    S.cmdC = await svc.getCharacteristic(CMD_UUID);
+    S.evtC.addEventListener('characteristicvaluechanged', onNotify);
+    await S.evtC.startNotifications();
+    S.conn = true; S.retrying = false;
+    setChip();
+    await handshake();
+  } catch (e) {
+    S.retrying = false; S.conn = false; S.gen++;
+    try { S.dev.gatt.disconnect(); } catch {}
+    setChip();
+    if (gen === S.gen - 1 && /펌웨어|게이트웨이/.test(e.message || '')) S.want = false;   // 재시도해도 소용없음
+    throw e;
+  }
+}
+
+function onDisc() {
+  S.conn = false; S.gen++;
+  if (S.reqState) S.reqState.done({ error: 'disconnected' });
+  setChip();
+  if (S.want) { setMsg('연결이 끊겼습니다. 다시 연결하는 중…'); retryLoop(); }
+}
+async function retryLoop() {
+  if (S.retrying || S.conn) return;
+  let wait = 1500;
+  while (S.want && !S.conn) {
+    try { await connect(); return; }
+    catch (e) {
+      if (!S.want) { setMsg(e.message || String(e), true); setChip(); return; }
+      setMsg('재연결 실패: ' + (e.message || e) + ' — 잠시 후 다시 시도', true);
+      setChip();
+      await sleep(wait);
+      wait = Math.min(wait * 1.6, 15000);
+    }
+  }
+}
+function useDevice(d) {
+  if (S.dev && S.dev !== d) S.dev.removeEventListener('gattserverdisconnected', onDisc);
+  S.dev = d;
+  d.addEventListener('gattserverdisconnected', onDisc);
+}
+async function onConnectClick() {
+  try {
+    const d = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }] });
+    useDevice(d);
+    S.want = true;
+    await connect();
+  } catch (e) {
+    if (e && e.name === 'NotFoundError') { setMsg('선택을 취소했습니다.'); S.want = false; setChip(); return; }
+    setMsg('연결 실패: ' + (e.message || e), true);
+    if (S.dev && S.want) retryLoop();
+  }
+  setChip();
+}
+function onDisconnectClick() {
+  S.want = false; S.gen++;
+  try { S.dev && S.dev.gatt.disconnect(); } catch {}
+  S.conn = false;
+  if (S.reqState) S.reqState.done({ error: 'disconnected' });
+  setMsg('연결을 끊었습니다.');
+  setChip();
+}
+
+// ------------------------------------------------------------------ 위치, 화면 유지
+function getPos() {
+  return new Promise((res) => {
+    if (!cfg.gps || !navigator.geolocation) return res(null);
+    navigator.geolocation.getCurrentPosition(
+      (p) => res({ lat: p.coords.latitude, lon: p.coords.longitude, acc: Math.round(p.coords.accuracy) }),
+      () => res(null), { enableHighAccuracy: true, timeout: 6000, maximumAge: 15000 });
+  });
+}
+async function applyWake() {
+  try {
+    if (cfg.wake && S.conn && !S.wakeLock && navigator.wakeLock) {
+      S.wakeLock = await navigator.wakeLock.request('screen');
+      S.wakeLock.addEventListener('release', () => { S.wakeLock = null; });
+    } else if ((!cfg.wake || !S.conn) && S.wakeLock) { await S.wakeLock.release(); S.wakeLock = null; }
+  } catch {}
+}
+setInterval(applyWake, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) applyWake(); });
+
+// ------------------------------------------------------------------ CSV
+async function exportCsv() {
+  const rows = (await db.all()).sort((a, b) => a.ts - b.ts);
+  const q = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const head = ['시각', '구분', '내용', '항목', '값', '위도', '경도', '정확도(m)'];
+  const lines = [head.join(',')].concat(rows.map((r) =>
+    [fmtTime(r.ts), r.init ? '초기값' : '변화', r.text, r.key, r.val, r.lat, r.lon, r.acc].map(q).join(',')));
+  const blob = new Blob(['﻿' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `zoe-log-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+// ------------------------------------------------------------------ 시작
+async function sendManual() {
+  try {
+    const id = normId($('sId').value);
+    const h = $('sData').value.replace(/[\s,]/g, '');
+    if (!isHex(h, 0, 16) || h.length % 2) throw new Error('데이터는 짝수 자리 16진수(최대 8바이트)여야 합니다.');
+    const bytes = h ? h.match(/../g).map((x) => parseInt(x, 16)) : [];
+    await txFrame(id, bytes);
+    if (!cfg.rxall && S.conn) setMsg('응답을 보려면 해당 응답 ID가 필터에 있거나 "모든 수신 프레임 보기"를 켜야 합니다.');
+  } catch (e) { setMsg(e.message || String(e), true); }
+}
+
+async function main() {
+  loadDefs();
+  buildGrid();
+  $('defs').value = S_defsSrc.map((d) => '  ' + JSON.stringify(d)).join(',\n').replace(/^/, '[\n') + '\n]';
+  $('gps').checked = cfg.gps; $('wake').checked = cfg.wake; $('period').value = cfg.period; $('rxall').checked = cfg.rxall;
+  setChip();
+  if (!navigator.bluetooth) $('unsupported').style.display = 'block';
+
+  $('btnConnect').onclick = onConnectClick;
+  $('btnDisconnect').onclick = onDisconnectClick;
+  $('btnSnap').onclick = () => { S.kick = true; };
+  $('btnPoll').onclick = () => { S.polling = !S.polling; setChip(); };
+  $('btnCsv').onclick = exportCsv;
+  $('btnClear').onclick = async () => {
+    if (!confirm('이 폰에 저장된 기록을 모두 삭제할까요?')) return;
+    await db.clear(); S.last = {}; renderLog();
+  };
+  $('btnSave').onclick = () => {
+    cfg.gps = $('gps').checked; cfg.wake = $('wake').checked;
+    const per = Number($('period').value.replace(',', '.'));
+    cfg.period = Number.isFinite(per) && per >= 0.5 ? per : 2; $('period').value = cfg.period;
+    saveCfg(); applyWake(); refreshStats(); setMsg('설정을 저장했습니다.');
+  };
+  $('rxall').onchange = () => {
+    cfg.rxall = $('rxall').checked; saveCfg();
+    if (S.conn) applyFilters().catch((e) => setMsg(String(e), true));
+  };
+  $('btnDefsSave').onclick = () => {
+    try {
+      const arr = JSON.parse($('defs').value);
+      const v = validateDefs(arr);
+      DEFS = v; S_defsSrc = arr;
+      lsSet('zoe2.defs', JSON.stringify(arr));
+      S.last = {}; S.miss = {};
+      buildGrid();
+      if (S.conn) applyFilters().catch((e) => setMsg(String(e), true));
+      setMsg('요청 정의를 저장했습니다.');
+    } catch (e) { setMsg('요청 정의 오류: ' + (e.message || e), true); }
+  };
+  $('btnDefsReset').onclick = () => {
+    if (!confirm('요청 정의를 기본값으로 되돌릴까요?')) return;
+    try { localStorage.removeItem('zoe2.defs'); } catch {}
+    DEFS = validateDefs(DEFAULT_DEFS); S_defsSrc = DEFAULT_DEFS;
+    $('defs').value = S_defsSrc.map((d) => '  ' + JSON.stringify(d)).join(',\n').replace(/^/, '[\n') + '\n]';
+    S.last = {}; S.miss = {}; buildGrid();
+    if (S.conn) applyFilters().catch(() => {});
+    setMsg('기본 정의로 되돌렸습니다.');
+  };
+  $('btnMonPause').onclick = () => { mon.paused = !mon.paused; $('btnMonPause').textContent = mon.paused ? '재개' : '일시정지'; };
+  $('btnMonClear').onclick = () => { mon.lines = []; $('mon').textContent = ''; };
+  $('btnMonCopy').onclick = () => navigator.clipboard?.writeText(mon.lines.join('\n')).then(() => setMsg('모니터 내용을 복사했습니다.'), () => setMsg('복사하지 못했습니다.', true));
+  $('btnSend').onclick = sendManual;
+  $('dMon').addEventListener('toggle', () => { if ($('dMon').open) $('mon').textContent = mon.lines.join('\n'); });
+
+  await renderLog();
+}
+main();
+
+</script>
+</body>
+</html>
